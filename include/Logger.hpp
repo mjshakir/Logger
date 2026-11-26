@@ -5,7 +5,6 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <iosfwd>
 #include <iterator>
 #include <optional>
 #include <string>
@@ -203,10 +202,6 @@ namespace Logger {
             //--------------------------
             void level_message(const LogRecord& record) const;
             //--------------------------
-            void sync_line(std::ostream& stream, std::string_view prefix, std::string_view message, std::string_view suffix) const;
-            //--------------------------
-            constexpr std::string_view level_print(const LogLevel& level) const;
-            //--------------------------
             constexpr std::string_view level_log(const LogLevel& level) const;
             //--------------------------
             std::string format_message(const LogLevel& level, std::string_view message, const std::chrono::system_clock::time_point& now) const;
@@ -379,7 +374,7 @@ namespace Logger {
 #endif
             }// end std::string print_element(const T& element)
             //--------------------------
-            void print_file(std::string_view message) const;
+            void print_file(const LogRecord& record) const;
             //--------------------------
             void logs(const LogRecord& record) const;
             //--------------------------------------------------------------

@@ -47,3 +47,4 @@ endfunction()
 
 create_test_target(${PROJECT_NAME}_concurrency_test ${CMAKE_CURRENT_LIST_DIR}/LoggerConcurrencyTest.cpp)
 create_test_target(${PROJECT_NAME}_session_test ${CMAKE_CURRENT_LIST_DIR}/Session/LogSessionTest.cpp)
+create_test_target(${PROJECT_NAME}_format_test ${CMAKE_CURRENT_LIST_DIR}/LoggerFormatTest.cpp)

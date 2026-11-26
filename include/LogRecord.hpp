@@ -37,5 +37,25 @@ namespace Logger {
         //--------------------------------------------------------------
     }; // end struct LogRecord
     //--------------------------------------------------------------
+    // The one definition of how a record prints (its finished line); each backend's formatter derives from it.
+    //--------------------------------------------------------------
+    template <typename Base>
+    struct LogRecordFormat : Base {
+        //--------------------------
+        template <typename Context>
+        auto format(const LogRecord& record, Context& context) const;
+        //--------------------------
+    };// end struct LogRecordFormat
+    //--------------------------------------------------------------
 } // namespace Logger
+//--------------------------------------------------------------
+#if LOGGER_HAS_STD_FORMAT
+template <>
+struct std::formatter<Logger::LogRecord> : Logger::LogRecordFormat<std::formatter<std::string_view>> {};
+#else
+template <>
+struct fmt::formatter<Logger::LogRecord> : Logger::LogRecordFormat<fmt::formatter<std::string_view>> {};
+#endif
+//--------------------------------------------------------------
+#include "LogRecord.tpp"
 //--------------------------------------------------------------

@@ -45,18 +45,25 @@ function(logger_try_compile_cxx23 _result_var _source)
     endif()
 endfunction()
 #------------------------------------------------------------------------------------------
-logger_try_compile_cxx23(LOGGER_HAS_STD_FORMAT [==[
-    #include <format>
-    #include <string>
+# The standard path needs both <format> and <print>; one check serves both cases below.
+function(logger_check_std_path _ok_var _missing_var)
+    set(${_ok_var} 1 PARENT_SCOPE)
+    set(${_missing_var} "" PARENT_SCOPE)
+    logger_try_compile_cxx23(LOGGER_STD_FORMAT_COMPILES [==[
+        #include <format>
+        #include <string>
 
-    int main() {
-        auto s = std::format("{}", 42);
-        return static_cast<int>(s.size() == 0);
-    }
-]==])
-#---------------------------------------------
-if(LOGGER_HAS_STD_FORMAT)
-    logger_try_compile_cxx23(LOGGER_HAS_STD_PRINT [==[
+        int main() {
+            auto s = std::format("{}", 42);
+            return static_cast<int>(s.size() == 0);
+        }
+    ]==])
+    if(NOT LOGGER_STD_FORMAT_COMPILES)
+        set(${_ok_var} 0 PARENT_SCOPE)
+        set(${_missing_var} "<format>" PARENT_SCOPE)
+        return()
+    endif()
+    logger_try_compile_cxx23(LOGGER_STD_PRINT_COMPILES [==[
         #include <print>
 
         int main() {
@@ -64,24 +71,38 @@ if(LOGGER_HAS_STD_FORMAT)
             return 0;
         }
     ]==])
-endif()
+    if(NOT LOGGER_STD_PRINT_COMPILES)
+        set(${_ok_var} 0 PARENT_SCOPE)
+        set(${_missing_var} "<print>" PARENT_SCOPE)
+    endif()
+endfunction()
 #------------------------------------------------------------------------------------------
-if(LOGGER_HAS_STD_FORMAT)
-    set(LOGGER_HAS_STD_FORMAT 1)
-else()
-    set(LOGGER_HAS_STD_FORMAT 0)
-endif()
-#---------------------------------------------
-if(LOGGER_HAS_STD_PRINT)
-    set(LOGGER_HAS_STD_PRINT 1)
-else()
-    set(LOGGER_HAS_STD_PRINT 0)
-endif()
-#---------------------------------------------
-
+# Choose the formatting path: fmt when asked for and found, else the standard library's.
+set(LOGGER_USE_FMT OFF)
 if(LOGGER_FORCE_FMT)
+    find_package(fmt QUIET)
+    if(fmt_FOUND)
+        set(LOGGER_USE_FMT ON)
+    else()
+        message(WARNING "Logger: fmt was asked for (LOGGER_FORCE_FMT is ON, the default) but the fmt package was "
+                        "not found. Using the standard library's std::format and std::print instead.")
+    endif()
+endif()
+if(LOGGER_USE_FMT)
     set(LOGGER_HAS_STD_FORMAT 0)
-    set(LOGGER_HAS_STD_PRINT 0)
+else()
+    logger_check_std_path(_logger_std_ok _logger_std_missing)
+    if(NOT _logger_std_ok)
+        if(LOGGER_FORCE_FMT)
+            message(FATAL_ERROR "Logger: neither formatting path works. The fmt package was not found, and this "
+                                "toolchain has no ${_logger_std_missing}. Install fmt, or use a toolchain with "
+                                "<format> and <print>.")
+        else()
+            message(FATAL_ERROR "Logger: LOGGER_FORCE_FMT is OFF but this toolchain has no ${_logger_std_missing}. "
+                                "Configure with -DLOGGER_FORCE_FMT=ON to use fmt.")
+        endif()
+    endif()
+    set(LOGGER_HAS_STD_FORMAT 1)
 endif()
 #---------------------------------------------
 # LogSession's bookkeeping answers with std::expected, which is C++23, whether the text formatting is
@@ -94,7 +115,11 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 message(STATUS "LOGGER_FORCE_FMT: ${LOGGER_FORCE_FMT}")
 message(STATUS "LOGGER_USE_STD_FORMAT_STRING: ${LOGGER_USE_STD_FORMAT_STRING}")
 message(STATUS "LOGGER_HAS_STD_FORMAT: ${LOGGER_HAS_STD_FORMAT}")
-message(STATUS "LOGGER_HAS_STD_PRINT: ${LOGGER_HAS_STD_PRINT}")
+if(LOGGER_USE_FMT)
+    message(STATUS "Logger formatting path in use: fmt")
+else()
+    message(STATUS "Logger formatting path in use: std::format and std::print")
+endif()
 message(STATUS "CMAKE_CXX_STANDARD: ${CMAKE_CXX_STANDARD}")
 #------------------------------------------------------------------------------------------
 # Print out the build type
@@ -195,30 +220,39 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
 endif()
 message(STATUS "LOGGER_DEBUG: ${LOGGER_DEBUG}")
 #---------------------------------------
-option(BUILD_LOGGER_SQL "Build using shared libraries" ON)
+option(BUILD_LOGGER_SQL "Store messages in SQLite." ON)
 message(STATUS "BUILD_LOGGER_SQL: ${BUILD_LOGGER_SQL}")
 #------------------------------------------------------------------------------------------
 # Force colored output
 option(FORCE_COLORED_OUTPUT "Always produce ANSI-colored output (GNU/Clang only)." OFF)
-if(${FORCE_COLORED_OUTPUT})
+if(FORCE_COLORED_OUTPUT)
     if ("${CMAKE_CXX_COMPILER_ID}" STREQUAL "GNU")
         add_compile_options(-fdiagnostics-color=always)
-    elseif ("${CMAKE_CXX_COMPILER_ID}" STREQUAL "Clang")
+    elseif ("${CMAKE_CXX_COMPILER_ID}" MATCHES "Clang")
         add_compile_options(-fcolor-diagnostics)
+    else()
+        message(FATAL_ERROR "Logger: FORCE_COLORED_OUTPUT is ON but ${CMAKE_CXX_COMPILER_ID} has no such switch. "
+                            "Configure with -DFORCE_COLORED_OUTPUT=OFF.")
     endif()
 endif()
 #------------------------------------------------------------------------------------------
-# Find SQLite3
-find_package(SQLite3 QUIET)
-if (SQLite3_FOUND AND NOT TARGET SQLite3::SQLite3)
-    add_library(SQLite3::SQLite3 ALIAS SQLite::SQLite3)
-endif()
-if (SQLite3_FOUND AND BUILD_LOGGER_SQL)
-    set(BUILD_LOGGER_SQL ON)
+# Find SQLite3 (only when it is asked for)
+if(BUILD_LOGGER_SQL)
+    find_package(SQLite3 QUIET)
+    if(NOT SQLite3_FOUND)
+        message(FATAL_ERROR "Logger: BUILD_LOGGER_SQL is ON (the default) but SQLite3 was not found. "
+                            "Install SQLite3, or configure with -DBUILD_LOGGER_SQL=OFF.")
+    endif()
+    # RETURNING (whether THIS call changed a row) came with SQLite 3.35.
+    if(SQLite3_VERSION AND SQLite3_VERSION VERSION_LESS 3.35)
+        message(FATAL_ERROR "Logger: SQLite3 ${SQLite3_VERSION} is too old, 3.35 or newer is needed. "
+                            "Update SQLite3, or configure with -DBUILD_LOGGER_SQL=OFF.")
+    endif()
+    if(NOT TARGET SQLite3::SQLite3)
+        add_library(SQLite3::SQLite3 ALIAS SQLite::SQLite3)
+    endif()
     set(HAS_LOGGER_SQL 1)
-    
 else()
-    set(BUILD_LOGGER_SQL OFF)
     set(HAS_LOGGER_SQL 0)
 endif()
 # add_compile_definitions(HAS_LOGGER_SQL)
@@ -277,11 +311,6 @@ if(BUILD_LOGGER_SQL)
                    ${CMAKE_CURRENT_BINARY_DIR}/generated/LoggerBuild.hpp @ONLY)
 endif()
 #------------------------------------------------------------------------------------------
-# Find and link fmt library if std::format is unavailable
-if (NOT LOGGER_HAS_STD_FORMAT)
-    find_package(fmt REQUIRED)
-endif()
-#------------------------------------------------------------------------------------------
 # Define the Logger library target
 set(LOGGER_LIBRARY_NAME "${LOGGER_PROJECT_NAME}_lib")
 # Check if the library should be built as a shared library
@@ -301,7 +330,6 @@ endif()
 
 target_compile_definitions(${PROJECT_NAME} PUBLIC
     LOGGER_HAS_STD_FORMAT=${LOGGER_HAS_STD_FORMAT}
-    LOGGER_HAS_STD_PRINT=${LOGGER_HAS_STD_PRINT}
     LOGGER_USE_STD_FORMAT_STRING=$<BOOL:${LOGGER_USE_STD_FORMAT_STRING}>
 )
 
@@ -360,7 +388,8 @@ if(BUILD_LOGGER_BENCHMARKS)
     if(LOGGER_STANDALONE_PROJECT)
         add_subdirectory(benchmark)
     else()
-        message(WARNING "BUILD_LOGGER_BENCHMARKS is only supported when building Logger standalone; skipping.")
+        message(FATAL_ERROR "Logger: BUILD_LOGGER_BENCHMARKS is ON but benchmarks build only when Logger is the top project. "
+                            "Configure with -DBUILD_LOGGER_BENCHMARKS=OFF.")
     endif()
 endif()
 #------------------------------------------------------------------------------------------
@@ -369,7 +398,8 @@ if(BUILD_LOGGER_TESTS)
     if(LOGGER_STANDALONE_PROJECT)
         add_subdirectory(tests)
     else()
-        message(WARNING "BUILD_LOGGER_TESTS is only supported when building Logger standalone; skipping.")
+        message(FATAL_ERROR "Logger: BUILD_LOGGER_TESTS is ON but tests build only when Logger is the top project. "
+                            "Configure with -DBUILD_LOGGER_TESTS=OFF.")
     endif()
 endif()
 #------------------------------------------------------------------------------------------

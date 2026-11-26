@@ -5,6 +5,18 @@
 #include <cstdint>
 #include <string_view>
 //--------------------------------------------------------------
+// User Defined library
+//--------------------------------------------------------------
+#include "LoggerAPI.hpp"
+//--------------------------------------------------------------
+// Format library
+//--------------------------------------------------------------
+#if LOGGER_HAS_STD_FORMAT
+    #include <format>
+#else
+    #include <fmt/format.h>
+#endif
+//--------------------------------------------------------------
 namespace Logger {
     //--------------------------------------------------------------
     enum class LogLevel : uint8_t {
@@ -29,6 +41,26 @@ namespace Logger {
         }// end switch (level)
     }// end constexpr std::string_view level_name(LogLevel level) noexcept
     //--------------------------------------------------------------
+    // The one definition of how a level prints; each backend's formatter below derives from it.
+    //--------------------------------------------------------------
+    template <typename Base>
+    struct LogLevelFormat : Base {
+        //--------------------------
+        template <typename Context>
+        auto format(LogLevel level, Context& context) const;
+        //--------------------------
+    };// end struct LogLevelFormat
+    //--------------------------------------------------------------
 } // namespace Logger
+//--------------------------------------------------------------
+#if LOGGER_HAS_STD_FORMAT
+template <>
+struct std::formatter<Logger::LogLevel> : Logger::LogLevelFormat<std::formatter<std::string_view>> {};
+#else
+template <>
+struct fmt::formatter<Logger::LogLevel> : Logger::LogLevelFormat<fmt::formatter<std::string_view>> {};
+#endif
+//--------------------------------------------------------------
+#include "LogLevel.tpp"
 //--------------------------------------------------------------
 

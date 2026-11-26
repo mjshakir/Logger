@@ -3,12 +3,6 @@
 //--------------------------------------------------------------
 #include "TimeStamp.hpp"
 //--------------------------------------------------------------
-#if !LOGGER_HAS_STD_FORMAT
-    #include <fmt/chrono.h>
-    #include <fmt/compile.h>
-    #include <fmt/format.h>
-#endif
-//--------------------------------------------------------------
 // Public
 //--------------------------------------------------------------
 bool Logger::TimeStamp::format_timestamp(const std::chrono::system_clock::time_point& now, std::string_view& out) noexcept {
@@ -52,7 +46,7 @@ bool Logger::TimeStamp::local_time(std::time_t seconds, std::tm& out) noexcept {
 }// end bool Logger::TimeStamp::local_time(std::time_t seconds, std::tm& out) noexcept
 //--------------------------------------------------------------
 bool Logger::TimeStamp::format_time(const std::tm& timeinfo, Buffer& buffer) noexcept {
-#if LOGGER_HAS_STD_FORMAT
+    // strftime on both text paths: fmt 10 cannot compile a std::tm under FMT_COMPILE with Clang 21.
     //--------------------------
     const size_t written = std::strftime(buffer.data(), buffer.size(), C_FORMAT.data(), &timeinfo);
     if (written != C_FORMATTED_LENGTH) {
@@ -62,19 +56,6 @@ bool Logger::TimeStamp::format_time(const std::tm& timeinfo, Buffer& buffer) noe
     buffer[C_FORMATTED_LENGTH] = '\0';
     return true;
     //--------------------------
-#else
-    //--------------------------
-    const auto res = fmt::format_to_n(buffer.data(), C_FORMATTED_LENGTH,
-        FMT_COMPILE("{:%Y-%m-%d %H:%M:%S}"), timeinfo);
-    //--------------------------
-    if (static_cast<size_t>(res.size) != C_FORMATTED_LENGTH) {
-        return false;
-    }// end if (static_cast<size_t>(res.size) != C_FORMATTED_LENGTH)
-    //--------------------------
-    buffer[C_FORMATTED_LENGTH] = '\0';
-    return true;
-    //--------------------------
-#endif
 }// end bool Logger::TimeStamp::format_time(const std::tm& timeinfo, Buffer& buffer) noexcept
 //--------------------------------------------------------------
 bool Logger::TimeStamp::format_cached(const std::chrono::system_clock::time_point& now, std::string_view& out) noexcept {

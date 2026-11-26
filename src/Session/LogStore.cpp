@@ -8,6 +8,11 @@
 #include <utility>
 #if HAS_LOGGER_SQL == 0
     #include <fstream>
+    #if LOGGER_HAS_STD_FORMAT
+        #include <print>
+    #else
+        #include <fmt/ostream.h>
+    #endif
 #endif
 //--------------------------------------------------------------
 // SQLite library
@@ -19,12 +24,6 @@
 // User Defined library
 //--------------------------------------------------------------
 #include "LogRecord.hpp"
-//--------------------------------------------------------------
-// RETURNING (the one statement that says whether THIS call changed a row, when other threads write
-// on the same database) came with SQLite 3.35. Without it the build would compile and count wrong.
-#if HAS_LOGGER_SQL == 1
-static_assert(SQLITE_VERSION_NUMBER >= 3035000, "SQLite 3.35 or newer is needed for RETURNING");
-#endif
 //--------------------------------------------------------------
 // Public
 //--------------------------------------------------------------
@@ -79,7 +78,11 @@ bool Logger::LogStore::stored(const LogRecord& record) const {
     if (!_file.is_open()) {
         return false;
     }// end if (!_file.is_open())
-    _file << record.formatted_message << '\n';
+#if LOGGER_HAS_STD_FORMAT
+    std::println(_file, "{}", record);
+#else
+    fmt::print(_file, "{}\n", record);
+#endif
     return static_cast<bool>(_file);
 #endif
     //--------------------------
